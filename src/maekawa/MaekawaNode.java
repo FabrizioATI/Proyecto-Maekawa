@@ -1,148 +1,159 @@
 package maekawa;
 
-import java.util.*;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.io.*;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.ArrayDeque;
+import java.util.Queue;
 
 /**
- * Implementación simplificada del algoritmo de Maekawa.
+ * Implementación de Maekawa con comunicación por red (sockets).
  *
  * Cada nodo:
- * - Tiene un conjunto de nodos "quórum" (participants) con los que se coordina.
- * - Usa REQUEST / REPLY / RELEASE para asegurar exclusión mutua.
+ *  - Tiene un id (0,1,2,...)
+ *  - Un quórum de nodos (ids)
+ *  - Una dirección host:puerto, obtenida desde NodeConfig
  *
- * Esta implementación es una SIMULACIÓN de red:
- * - No usa sockets. En lugar de eso, hay un registro estático de nodos
- * y se pasan mensajes entre colas en memoria.
- * - Lógicamente es el mismo algoritmo distribuido.
+ * Esta versión:
+ *  - Ya NO usa nodesRegistry estático ni colas en memoria.
+ *  - Envía los mensajes con sockets TCP.
+ *  - Recibe los mensajes en un ServerSocket y llama a handleMessage().
  */
 public class MaekawaNode {
 
-    // --- Registro estático de todos los nodos (simula la red) ---
-    private static final Map<Integer, MaekawaNode> nodesRegistry = new HashMap<>();
-
-    public static synchronized void registerNode(MaekawaNode node) {
-        nodesRegistry.put(node.getId(), node);
-    }
-
-    public static synchronized MaekawaNode getNode(int id) {
-        return nodesRegistry.get(id);
-    }
-
-    // --- Atributos de un nodo ---
-
     private final int id;
-    private final int[] quorum; // ids de los nodos del quórum
-    private final BlockingQueue<Message> inbox = new LinkedBlockingQueue<>();
+    private final int[] quorum;
+    private final int quorumSize;
 
-    // Estado de Maekawa
-    private boolean voted = false; // si ya votó (dio permiso) a alguien
-    private Integer lockedFor = null; // a qué nodo le dio el permiso
+    private final NodeConfig config;
+    private final NodeAddress myAddress;
+
+    // Estado Maekawa
+    private boolean voted = false;
+    private Integer lockedFor = null;
     private final Queue<Integer> requestQueue = new ArrayDeque<>();
 
-    // Para el nodo solicitante
     private int repliesReceived = 0;
-    private int quorumSize;
     private boolean requestingCS = false;
 
-    // Hilo que procesa mensajes
-    private Thread messageLoopThread;
+    // Hilo servidor para escuchar mensajes Maekawa
+    private Thread serverThread;
 
-    public MaekawaNode(int id, int[] quorum) {
+    public MaekawaNode(int id, int[] quorum, NodeConfig config) {
         this.id = id;
         this.quorum = quorum;
         this.quorumSize = quorum.length;
+        this.config = config;
+        this.myAddress = config.getAddress(id);
     }
 
     public int getId() {
         return id;
     }
 
-    public BlockingQueue<Message> getInbox() {
-        return inbox;
-    }
-
     /**
-     * Arranca el hilo que estará escuchando mensajes.
+     * Inicia el hilo que escuchará conexiones entrantes por sockets.
      */
     public void start() {
-        messageLoopThread = new Thread(this::messageLoop, "Node-" + id + "-Loop");
-        messageLoopThread.start();
+        serverThread = new Thread(this::networkLoop, "MaekawaNode-" + id + "-Server");
+        serverThread.start();
     }
 
     /**
-     * Simulación de enviar un mensaje a otro nodo:
-     * Se agrega a la cola inbox del destinatario.
+     * Bucle del servidor: acepta conexiones y procesa mensajes.
+     */
+    private void networkLoop() {
+        try (ServerSocket server = new ServerSocket(myAddress.getPort())) {
+            BankLogger.log(id, "Nodo Maekawa escuchando en puerto " + myAddress.getPort());
+            while (true) {
+                Socket client = server.accept();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(client.getInputStream()))) {
+                    String line = br.readLine();
+                    if (line != null) {
+                        Message msg = deserialize(line);
+                        handleMessage(msg);
+                    }
+                } catch (IOException e) {
+                    BankLogger.log(id, "Error leyendo mensaje: " + e.getMessage());
+                } finally {
+                    try {
+                        client.close();
+                    } catch (IOException ignored) {}
+                }
+            }
+        } catch (IOException e) {
+            BankLogger.log(id, "Error en server Maekawa: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Envía un mensaje a otro nodo usando sockets.
      */
     private void send(int destId, Message message) {
-        MaekawaNode dest = getNode(destId);
-        if (dest == null) {
-            System.err.println("Nodo " + destId + " no registrado, no se puede enviar: " + message);
-            return;
-        }
-        try {
-            dest.getInbox().put(message);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+        NodeAddress addr = config.getAddress(destId);
+        String payload = serialize(message);
+
+        try (Socket s = new Socket(addr.getHost(), addr.getPort());
+             PrintWriter pw = new PrintWriter(s.getOutputStream(), true)) {
+            pw.println(payload);
+        } catch (IOException e) {
+            BankLogger.log(id, "Error enviando a nodo " + destId + ": " + e.getMessage());
         }
     }
 
     /**
-     * Bucle principal de recepción y manejo de mensajes.
+     * Serializa un mensaje a una sola línea de texto.
+     * Formato simple: TYPE;fromId
      */
-    private void messageLoop() {
-        while (true) {
-            try {
-                Message msg = inbox.take();
-                handleMessage(msg);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                BankLogger.log(id, "Node " + id + " message loop interrupted, stopping.");
-                break;
-            }
-        }
+    private String serialize(Message msg) {
+        return msg.getType().name() + ";" + msg.getFromId();
     }
 
     /**
-     * Lógica de manejo de mensajes según el algoritmo de Maekawa.
+     * Deserializa una línea de texto a Message.
+     */
+    private Message deserialize(String line) {
+        String[] parts = line.split(";");
+        if (parts.length < 2) {
+            throw new IllegalArgumentException("Mensaje inválido: " + line);
+        }
+        MessageType type = MessageType.valueOf(parts[0]);
+        int fromId = Integer.parseInt(parts[1]);
+        return new Message(type, fromId);
+    }
+
+    /**
+     * Manejo de mensajes Maekawa (igual que en tu versión en memoria).
      */
     private synchronized void handleMessage(Message message) {
         int from = message.getFromId();
         switch (message.getType()) {
             case REQUEST:
-                // Regla: si no he votado, envío REPLY; si ya voté, encolo la solicitud
                 if (!voted) {
                     voted = true;
                     lockedFor = from;
                     send(from, new Message(MessageType.REPLY, id));
                     BankLogger.log(id, "Node " + id + " da REPLY a " + from);
                 } else {
-                    // ya voté: encolo la solicitud
                     requestQueue.add(from);
                     BankLogger.log(id, "Node " + id + " ENCOLA request de " + from);
                 }
                 break;
 
             case REPLY:
-                // Respuesta a mi solicitud de CS
                 repliesReceived++;
                 BankLogger.log(id, "Node " + id + " recibe REPLY de " + from +
                         " (repliesReceived=" + repliesReceived + ")");
-                // Notificamos a quien esté esperando en requestCS()
                 notifyAll();
                 break;
 
             case RELEASE:
-                // Quien tenía el permiso está liberando la sección crítica
                 if (!requestQueue.isEmpty()) {
-                    // Paso el voto al siguiente de la cola
                     int next = requestQueue.poll();
                     lockedFor = next;
                     send(next, new Message(MessageType.REPLY, id));
                     BankLogger.log(id, "Node " + id + " pasa el voto a " + next);
-                    // Sigo con voted = true
                 } else {
-                    // Nadie más está pidiendo, libero mi voto
                     voted = false;
                     lockedFor = null;
                     BankLogger.log(id, "Node " + id + " libera su voto (nadie en cola)");
@@ -152,8 +163,7 @@ public class MaekawaNode {
     }
 
     /**
-     * Método para solicitar entrar a la sección crítica.
-     * Bloquea hasta obtener todos los REPLY necesarios.
+     * Solicita entrar a la sección crítica.
      */
     public void requestCS() {
         synchronized (this) {
@@ -168,7 +178,6 @@ public class MaekawaNode {
             send(q, new Message(MessageType.REQUEST, id));
         }
 
-        // Esperar hasta recibir replies de todo el quórum
         synchronized (this) {
             while (repliesReceived < quorumSize) {
                 try {
@@ -184,12 +193,11 @@ public class MaekawaNode {
     }
 
     /**
-     * Método para liberar la sección crítica.
+     * Libera la sección crítica.
      */
     public void releaseCS() {
         BankLogger.log(id, "Node " + id + " sale de la SECCIÓN CRÍTICA");
 
-        // Enviar RELEASE a todos en el quórum
         for (int q : quorum) {
             send(q, new Message(MessageType.RELEASE, id));
         }
