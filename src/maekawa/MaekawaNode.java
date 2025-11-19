@@ -8,13 +8,13 @@ import java.util.concurrent.LinkedBlockingQueue;
  * Implementación simplificada del algoritmo de Maekawa.
  *
  * Cada nodo:
- *  - Tiene un conjunto de nodos "quórum" (participants) con los que se coordina.
- *  - Usa REQUEST / REPLY / RELEASE para asegurar exclusión mutua.
+ * - Tiene un conjunto de nodos "quórum" (participants) con los que se coordina.
+ * - Usa REQUEST / REPLY / RELEASE para asegurar exclusión mutua.
  *
  * Esta implementación es una SIMULACIÓN de red:
- *  - No usa sockets. En lugar de eso, hay un registro estático de nodos
- *    y se pasan mensajes entre colas en memoria.
- *  - Lógicamente es el mismo algoritmo distribuido.
+ * - No usa sockets. En lugar de eso, hay un registro estático de nodos
+ * y se pasan mensajes entre colas en memoria.
+ * - Lógicamente es el mismo algoritmo distribuido.
  */
 public class MaekawaNode {
 
@@ -32,12 +32,12 @@ public class MaekawaNode {
     // --- Atributos de un nodo ---
 
     private final int id;
-    private final int[] quorum;  // ids de los nodos del quórum
+    private final int[] quorum; // ids de los nodos del quórum
     private final BlockingQueue<Message> inbox = new LinkedBlockingQueue<>();
 
     // Estado de Maekawa
-    private boolean voted = false;         // si ya votó (dio permiso) a alguien
-    private Integer lockedFor = null;      // a qué nodo le dio el permiso
+    private boolean voted = false; // si ya votó (dio permiso) a alguien
+    private Integer lockedFor = null; // a qué nodo le dio el permiso
     private final Queue<Integer> requestQueue = new ArrayDeque<>();
 
     // Para el nodo solicitante
@@ -97,7 +97,7 @@ public class MaekawaNode {
                 handleMessage(msg);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                System.out.println("Node " + id + " message loop interrupted, stopping.");
+                BankLogger.log(id, "Node " + id + " message loop interrupted, stopping.");
                 break;
             }
         }
@@ -115,18 +115,18 @@ public class MaekawaNode {
                     voted = true;
                     lockedFor = from;
                     send(from, new Message(MessageType.REPLY, id));
-                    System.out.println("Node " + id + " da REPLY a " + from);
+                    BankLogger.log(id, "Node " + id + " da REPLY a " + from);
                 } else {
                     // ya voté: encolo la solicitud
                     requestQueue.add(from);
-                    System.out.println("Node " + id + " ENCOLA request de " + from);
+                    BankLogger.log(id, "Node " + id + " ENCOLA request de " + from);
                 }
                 break;
 
             case REPLY:
                 // Respuesta a mi solicitud de CS
                 repliesReceived++;
-                System.out.println("Node " + id + " recibe REPLY de " + from +
+                BankLogger.log(id, "Node " + id + " recibe REPLY de " + from +
                         " (repliesReceived=" + repliesReceived + ")");
                 // Notificamos a quien esté esperando en requestCS()
                 notifyAll();
@@ -139,13 +139,13 @@ public class MaekawaNode {
                     int next = requestQueue.poll();
                     lockedFor = next;
                     send(next, new Message(MessageType.REPLY, id));
-                    System.out.println("Node " + id + " pasa el voto a " + next);
+                    BankLogger.log(id, "Node " + id + " pasa el voto a " + next);
                     // Sigo con voted = true
                 } else {
                     // Nadie más está pidiendo, libero mi voto
                     voted = false;
                     lockedFor = null;
-                    System.out.println("Node " + id + " libera su voto (nadie en cola)");
+                    BankLogger.log(id, "Node " + id + " libera su voto (nadie en cola)");
                 }
                 break;
         }
@@ -161,7 +161,7 @@ public class MaekawaNode {
             repliesReceived = 0;
         }
 
-        System.out.println("Node " + id + " solicita entrar a la sección crítica");
+        BankLogger.log(id, "Node " + id + " solicita entrar a la sección crítica");
 
         // Enviar REQUEST a todos en el quórum
         for (int q : quorum) {
@@ -175,11 +175,11 @@ public class MaekawaNode {
                     wait();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    System.out.println("Node " + id + " interrumpido mientras esperaba REPLY");
+                    BankLogger.log(id, "Node " + id + " interrumpido mientras esperaba REPLY");
                     return;
                 }
             }
-            System.out.println("Node " + id + " entra a la SECCIÓN CRÍTICA");
+            BankLogger.log(id, "Node " + id + " entra a la SECCIÓN CRÍTICA");
         }
     }
 
@@ -187,7 +187,7 @@ public class MaekawaNode {
      * Método para liberar la sección crítica.
      */
     public void releaseCS() {
-        System.out.println("Node " + id + " sale de la SECCIÓN CRÍTICA");
+        BankLogger.log(id, "Node " + id + " sale de la SECCIÓN CRÍTICA");
 
         // Enviar RELEASE a todos en el quórum
         for (int q : quorum) {

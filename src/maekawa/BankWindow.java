@@ -4,13 +4,10 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 
-/**
- * Ventana principal del sistema bancario distribuido.
- */
 public class BankWindow extends JFrame {
 
     private final Bank[] banks;
-
+    private final UserInfo loggedUser;
     private JComboBox<String> cmbBancoActual;
     private JList<Account> lstCuentas;
     private DefaultListModel<Account> cuentasModel;
@@ -20,21 +17,28 @@ public class BankWindow extends JFrame {
     private JTextField txtCuentaDestino;
     private JComboBox<String> cmbBancoDestino;
 
+    private JLabel lblBancoDestino;
+    private JLabel lblCuentaDestino;
+
+    private JLabel lblLeader;
     private JTextArea txtLog;
 
-    public BankWindow(Bank[] banks) {
+    public BankWindow(Bank[] banks, UserInfo loggedUser) {
         this.banks = banks;
-        setTitle("Sistema Bancario Distribuido - Algoritmo Maekawa");
+        this.loggedUser = loggedUser;
+        setTitle("Sistema Bancario Distribuido - Usuario: " + loggedUser.getUsername());
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(900, 600);
+        setSize(950, 600);
         setLocationRelativeTo(null);
 
         initComponents();
         loadAccountsForSelectedBank();
+        updateLeaderLabel();
+        updateOperationFields();
     }
 
     private void initComponents() {
-        // --- Panel superior: selección de banco actual ---
+        // --- Panel superior: selección de banco actual y líder ---
         JPanel topPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
         topPanel.add(new JLabel("Banco actual:"));
 
@@ -49,6 +53,13 @@ public class BankWindow extends JFrame {
         btnReload.addActionListener(e -> loadAccountsForSelectedBank());
         topPanel.add(btnReload);
 
+        JButton btnFailBank = new JButton("Simular fallo banco actual");
+        btnFailBank.addActionListener(e -> failCurrentBank());
+        topPanel.add(btnFailBank);
+
+        lblLeader = new JLabel("Líder actual: ");
+        topPanel.add(lblLeader);
+
         // --- Panel central: lista de cuentas ---
         cuentasModel = new DefaultListModel<>();
         lstCuentas = new JList<>(cuentasModel);
@@ -62,7 +73,8 @@ public class BankWindow extends JFrame {
 
         JPanel row1 = new JPanel(new FlowLayout(FlowLayout.LEFT));
         row1.add(new JLabel("Operación:"));
-        cmbOperacion = new JComboBox<>(new String[]{"Depositar", "Retirar", "Transferir"});
+        cmbOperacion = new JComboBox<>(new String[] { "Depositar", "Retirar", "Transferir" });
+        cmbOperacion.addActionListener(e -> updateOperationFields());
         row1.add(cmbOperacion);
         opPanel.add(row1);
 
@@ -73,14 +85,18 @@ public class BankWindow extends JFrame {
         opPanel.add(row2);
 
         JPanel row3 = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        row3.add(new JLabel("Banco destino:"));
+        lblBancoDestino = new JLabel("Banco destino:");
+        row3.add(lblBancoDestino);
+
         cmbBancoDestino = new JComboBox<>();
         for (Bank bank : banks) {
             cmbBancoDestino.addItem(bank.getId() + " - " + bank.getName());
         }
         row3.add(cmbBancoDestino);
 
-        row3.add(new JLabel("Cuenta destino:"));
+        lblCuentaDestino = new JLabel("Cuenta destino:");
+        row3.add(lblCuentaDestino);
+
         txtCuentaDestino = new JTextField(10);
         row3.add(txtCuentaDestino);
 
@@ -94,7 +110,7 @@ public class BankWindow extends JFrame {
         txtLog = new JTextArea();
         txtLog.setEditable(false);
         JScrollPane scrollLog = new JScrollPane(txtLog);
-        scrollLog.setBorder(BorderFactory.createTitledBorder("Log Maekawa / Operaciones"));
+        scrollLog.setBorder(BorderFactory.createTitledBorder("Log Maekawa / Operaciones / Elección"));
 
         // --- Layout principal ---
         JSplitPane centerSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, scrollCuentas, opPanel);
@@ -125,10 +141,19 @@ public class BankWindow extends JFrame {
         Bank bank = getSelectedBank();
         bank.reloadAccounts();
         cuentasModel.clear();
+
+        String myClientName = loggedUser.getClientName();
+
         for (Account acc : bank.getAccounts()) {
-            cuentasModel.addElement(acc);
+            // Solo mostrar cuentas cuyo titular coincide con el cliente del usuario
+            if (acc.getClientName().equalsIgnoreCase(myClientName)) {
+                cuentasModel.addElement(acc);
+            }
         }
-        log("Cuentas recargadas para " + bank.getName());
+
+        log("Cuentas recargadas para " + bank.getName() +
+                " (mostrando solo cuentas de: " + myClientName + ")" +
+                (bank.isAlive() ? "" : " (BANCO CAÍDO - solo lectura)"));
     }
 
     /**
@@ -136,6 +161,14 @@ public class BankWindow extends JFrame {
      */
     private void executeOperation(ActionEvent e) {
         Bank currentBank = getSelectedBank();
+        if (!currentBank.isAlive()) {
+            JOptionPane.showMessageDialog(this,
+                    "El banco actual está caído. No se pueden hacer operaciones.",
+                    "Banco caído",
+                    JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
         Account selectedAcc = lstCuentas.getSelectedValue();
         if (selectedAcc == null) {
             JOptionPane.showMessageDialog(this, "Selecciona una cuenta origen en la lista.",
@@ -153,7 +186,8 @@ public class BankWindow extends JFrame {
         double amount;
         try {
             amount = Double.parseDouble(montoStr);
-            if (amount <= 0) throw new NumberFormatException();
+            if (amount <= 0)
+                throw new NumberFormatException();
         } catch (NumberFormatException ex) {
             JOptionPane.showMessageDialog(this, "Monto inválido.", "Error", JOptionPane.ERROR_MESSAGE);
             return;
@@ -175,13 +209,53 @@ public class BankWindow extends JFrame {
                     selectedAcc.getAccountNumber(),
                     amount,
                     destBank,
-                    destAccNum
-            );
+                    destAccNum);
         }
 
         log(result);
         // refrescar la lista
         loadAccountsForSelectedBank();
+    }
+
+    private void updateLeaderLabel() {
+        int leader = Bank.getCurrentLeaderId();
+        if (leader == -1) {
+            lblLeader.setText("Líder actual: (ninguno, todos caídos)");
+        } else {
+            lblLeader.setText("Líder actual: Banco " + leader);
+        }
+    }
+
+    private void failCurrentBank() {
+        Bank bank = getSelectedBank();
+        if (!bank.isAlive()) {
+            JOptionPane.showMessageDialog(this,
+                    "Este banco ya está marcado como caído.",
+                    "Info",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        int confirm = JOptionPane.showConfirmDialog(this,
+                "¿Seguro que quieres simular el fallo de " + bank.getName() + "?",
+                "Confirmar fallo",
+                JOptionPane.YES_NO_OPTION);
+        if (confirm == JOptionPane.YES_OPTION) {
+            bank.fail();
+            log("Simulado fallo en " + bank.getName());
+            updateLeaderLabel();
+            loadAccountsForSelectedBank();
+        }
+    }
+
+    private void updateOperationFields() {
+        String op = (String) cmbOperacion.getSelectedItem();
+        boolean isTransfer = op.equals("Transferir");
+
+        lblBancoDestino.setVisible(isTransfer);
+        cmbBancoDestino.setVisible(isTransfer);
+
+        lblCuentaDestino.setVisible(isTransfer);
+        txtCuentaDestino.setVisible(isTransfer);
     }
 
     private void log(String msg) {
