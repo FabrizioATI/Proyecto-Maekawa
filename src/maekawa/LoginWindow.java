@@ -4,17 +4,35 @@ import javax.swing.*;
 import java.awt.*;
 import java.util.Map;
 
+/**
+ * Ventana gráfica de inicio de sesión del sistema bancario.
+ *
+ * Esta pantalla permite que un usuario ingrese su nombre de usuario y contraseña.
+ * Los datos se validan contra los usuarios cargados desde el archivo CSV.
+ *
+ * Si el inicio de sesión es exitoso:
+ *  - Se cierra la ventana de login.
+ *  - Se ejecuta un callback (onLoginSuccess) que abre la ventana principal del banco.
+ *
+ * Es una interfaz simple desarrollada con Swing.
+ */
 public class LoginWindow extends JFrame {
 
     private JTextField txtUser;
     private JPasswordField txtPassword;
 
-    // Usuarios leídos del CSV
+    // Mapa de usuarios cargados desde los archivos CSV
     private final Map<String, UserInfo> users;
 
-    // Callback que recibe el usuario logueado
+    // Acción que se ejecuta cuando el usuario inicia sesión exitosamente
     private final java.util.function.Consumer<UserInfo> onLoginSuccess;
 
+    /**
+     * Construye la ventana de inicio de sesión.
+     *
+     * @param users           Usuarios cargados desde CSV (clave = username)
+     * @param onLoginSuccess  Acción que se ejecuta cuando el login es correcto
+     */
     public LoginWindow(Map<String, UserInfo> users,
                        java.util.function.Consumer<UserInfo> onLoginSuccess) {
         this.users = users;
@@ -28,6 +46,11 @@ public class LoginWindow extends JFrame {
         initComponents();
     }
 
+    /**
+     * Construye los componentes gráficos:
+     * - Campos de texto para usuario y contraseña.
+     * - Botón de ingreso.
+     */
     private void initComponents() {
         JPanel panel = new JPanel(new GridLayout(3, 2, 5, 5));
         panel.setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15));
@@ -42,12 +65,19 @@ public class LoginWindow extends JFrame {
 
         JButton btnLogin = new JButton("Ingresar");
         btnLogin.addActionListener(e -> login());
-        panel.add(new JLabel()); // espacio
+        panel.add(new JLabel()); // espacio visual
         panel.add(btnLogin);
 
         add(panel);
     }
 
+    /**
+     * Valida el usuario y la contraseña ingresados.
+     *
+     * - Si no existen o no coinciden, muestra un mensaje de error.
+     * - Si son correctos, cierra la ventana y llama al callback
+     *   que abrirá la interfaz del banco correspondiente.
+     */
     private void login() {
         String user = txtUser.getText().trim();
         String pass = new String(txtPassword.getPassword());
@@ -61,7 +91,7 @@ public class LoginWindow extends JFrame {
             return;
         }
 
-        // Correcto → cerrar login y abrir el sistema
+        // Login correcto → se cierra la ventana y se continúa al sistema
         dispose();
         onLoginSuccess.accept(info);
     }

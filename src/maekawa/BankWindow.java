@@ -4,6 +4,28 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 
+/**
+ * Esta clase representa la ventana principal del sistema bancario distribuido.
+ *
+ * Desde aquí el usuario puede:
+ *  - Ver sus cuentas bancarias en cada banco.
+ *  - Depositar, retirar o transferir dinero.
+ *  - Cambiar entre bancos y recargar sus cuentas.
+ *  - Ver qué banco es el líder actual del sistema (según el algoritmo de elección).
+ *  - Simular la caída de un banco para observar cómo reaccionan los nodos.
+ *
+ * La ventana combina:
+ *  - Una sección superior para elegir el banco activo y ver el líder.
+ *  - Una lista central con las cuentas del cliente.
+ *  - Un panel de operaciones donde se elige el tipo de transacción y datos necesarios.
+ *  - Un área de log donde se muestran mensajes del sistema, incluyendo
+ *    operaciones, mensajes de Maekawa y eventos de elección de líder.
+ *
+ * BankWindow actúa como el punto de interacción entre el usuario, los bancos
+ * y los nodos Maekawa, permitiendo ejecutar operaciones mientras todo el
+ * proceso de coordinación distribuida ocurre en segundo plano.
+ */
+
 public class BankWindow extends JFrame {
 
     private final Bank[] banks;

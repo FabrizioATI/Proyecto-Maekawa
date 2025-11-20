@@ -1,0 +1,85 @@
+########################
+# COMPILACIÓN JAVA
+########################
+/out/
+/bin/
+/build/
+/target/
+
+*.class
+*.jar
+
+########################
+# PROYECTO BANCARIO
+########################
+# CSV generados automáticamente
+/datos/
+/usuarios/
+/logs/
+
+# Archivos CSV individuales por si existen sueltos
+*.csv
+
+########################
+# ARCHIVOS TEMPORALES
+########################
+*.log
+*.tmp
+*.bak
+
+########################
+# DOCKER
+########################
+/docker-compose.override.yml
+/.docker/
+/docker-data/
+/docker-logs/
+
+########################
+# IDEs / EDITORES
+########################
+# VS Code
+.vscode/
+
+# IntelliJ IDEA
+.idea/
+*.iml
+
+# Eclipse
+.project
+.classpath
+.settings/
+
+# NetBeans
+nbproject/private/
+nbbuild/
+dist/
+nbdist/
+
+########################
+# SISTEMA OPERATIVO
+########################
+# Windows
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+########################
+# ARCHIVOS DE BACKUP
+########################
+*~
+*.swp
+*.swo
+
+########################
+# CONFIGURACIONES PERSONALES
+########################
+# Ignorar credenciales o tokens si se usan
+.env
+*.env
+

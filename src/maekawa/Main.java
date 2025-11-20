@@ -5,6 +5,36 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Map;
 
+/**
+ * Clase principal del sistema bancario distribuido con el algoritmo de Maekawa.
+ *
+ * Aquí se realiza todo el proceso de inicialización del programa:
+ *
+ * 1. Se cargan las configuraciones de los nodos desde el archivo nodos.cfg,
+ * donde cada línea indica el ID, host y puerto de un nodo.
+ *
+ * 2. Se definen los quórums que usará cada nodo para el algoritmo de Maekawa,
+ * lo que permite controlar el acceso a la sección crítica entre bancos.
+ *
+ * 3. Se crean los nodos Maekawa con su respectiva configuración y se inician
+ * los servidores que escuchan mensajes de otros nodos.
+ *
+ * 4. Se cargan los datos del sistema (cuentas y usuarios) desde archivos CSV
+ * ubicados en la carpeta "datos".
+ *
+ * 5. Se crean los bancos del sistema, cada uno asociado a un nodo Maekawa
+ * para coordinar las operaciones críticas como depósitos y retiros.
+ *
+ * 6. Se inicia la interfaz gráfica: primero una ventana de login y,
+ * al iniciar sesión, la ventana del banco correspondiente.
+ *
+ * En resumen, esta clase une toda la parte distribuida (nodos y quórums),
+ * los datos del sistema (cuentas y usuarios) y la parte gráfica (login y
+ * bancos),
+ * dejando preparado el entorno para que el usuario interactúe con los bancos
+ * de forma segura y coordinada.
+ */
+
 public class Main {
 
     public static void main(String[] args) {
@@ -17,10 +47,10 @@ public class Main {
         NodeConfig nodeConfig = new NodeConfig(Paths.get("nodos.cfg"));
 
         // --- Definición de quórums para cada banco/nodo ---
-        int[][] quorums = new int[][]{
-                {0, 1},   // banco / nodo 0
-                {1, 2},   // banco / nodo 1
-                {2, 0}    // banco / nodo 2
+        int[][] quorums = new int[][] {
+                { 0, 1 }, // banco / nodo 0
+                { 1, 2 }, // banco / nodo 1
+                { 2, 0 } // banco / nodo 2
         };
 
         // --- Crear nodos Maekawa (con comunicación por red) ---
